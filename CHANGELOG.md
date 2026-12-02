@@ -1,3 +1,9 @@
+# Release 4.19.0 (2026-12-02)
+
+### Features
+
+* multidev: --reindex PR label resets and reindexes every Search API index (7c363fe)
+
 # Release 4.18.1 (2026-12-02)
 
 ### Bug Fixes
