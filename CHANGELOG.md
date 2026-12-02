@@ -1,3 +1,10 @@
+# Release 4.18.1 (2026-12-02)
+
+### Bug Fixes
+
+* security: pin the Twig compile job's actions (7ab1031)
+* security: pin third-party actions to commit SHAs (f45ec5c)
+
 # Release 4.18.0 (2026-12-02)
 
 ### Features
