@@ -141,7 +141,10 @@ jobs:
               });
 
               const version = context.nextRelease.version;
-              const date = new Date().toISOString().split('T')[0];
+              // Date the release in the office's time zone. toISOString() is UTC, so an
+              // evening merge in Eastern time was dated the next day (#193). TZ in the
+              // environment would not help: toISOString() ignores it.
+              const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
               let notes = `# Release ${version} (${date})\n\n`;
 
               // Process types in order
