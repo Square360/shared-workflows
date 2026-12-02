@@ -1,3 +1,9 @@
+# Release 4.17.4 (2026-12-02)
+
+### Bug Fixes
+
+* semantic-release: date release notes in Eastern time (2c191b9)
+
 # Release 4.17.3 (2026-11-23)
 
 ### Chores
