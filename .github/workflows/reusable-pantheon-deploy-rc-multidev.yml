@@ -209,13 +209,16 @@ jobs:
       # empty Solr core. Opt-in per repo: SOLR_REINDEX_ON_MISMATCH=true
       # (repository or org variable) or the solr_reindex_on_mismatch input.
       - name: Reconcile Solr with the Search API tracker
-        if: ${{ inputs.solr_reindex_on_mismatch || vars.SOLR_REINDEX_ON_MISMATCH == 'true' }}
+        # --reindex PR label: run even without the variable, and reindex every
+        # index (a PR that changes an index keeps the counts matching).
+        if: ${{ inputs.solr_reindex_on_mismatch || vars.SOLR_REINDEX_ON_MISMATCH == 'true' || contains(github.event.pull_request.labels.*.name, '--reindex') }}
         uses: Square360/shared-workflows/.github/actions/pantheon-solr-reconcile@v4  # moving major tag; new in 4.13.0
         with:
           site: ${{ inputs.pantheon_site }}
           env: ${{ steps.derive.outputs.target_env }}
           machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
           skip: ${{ inputs.workflow_skip_terminus }}
+          force: ${{ contains(github.event.pull_request.labels.*.name, '--reindex') }}
 
       - name: Get multidev URL
         id: multidev_url
