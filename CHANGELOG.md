@@ -1,3 +1,9 @@
+# Release 4.18.0 (2026-12-02)
+
+### Features
+
+* multidev: compile every Twig template after a multidev deploy (b1ef46a)
+
 # Release 4.17.4 (2026-12-02)
 
 ### Bug Fixes
