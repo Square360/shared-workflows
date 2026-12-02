@@ -52,6 +52,16 @@ on:
         required: false
         type: boolean
         default: false
+      run_twig_compile:
+        description: 'Compile every *.html.twig template on the deployed multidev with drush twig:compile and report the ones that no longer compile (#192). Default on.'
+        required: false
+        type: boolean
+        default: true
+      twig_compile_gate:
+        description: "'true' fails the workflow on a template that does not compile; 'false' only warns. Empty (default) follows the repo/org variable TWIG_COMPILE_GATE, then the action default (warn-only until the fleet survey is done)."
+        required: false
+        type: string
+        default: ''
     secrets:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: true
@@ -221,6 +231,62 @@ jobs:
             echo "failed_step=Unknown" >> $GITHUB_OUTPUT
             echo "error_message=Epic multidev deployment failed at an unknown step." >> $GITHUB_OUTPUT
           fi
+
+  twig_compile:
+    name: Twig compile
+    # drush twig:compile on the deployed multidev (#192): a twig/twig update
+    # can turn a template that compiled into a syntax error, and nothing else
+    # renders every template. Its own job, so a red result never reads as a
+    # failed deploy. Warn-only for now; the switch is the GATE line in the
+    # pantheon-twig-compile action. Per repo: the twig_compile_gate input or
+    # the TWIG_COMPILE_GATE variable; broken contrib templates can be listed
+    # in .github/twig-compile-ignore.txt.
+    needs: deploy_epic_multidev
+    if: ${{ inputs.run_twig_compile }}
+    runs-on: ${{ vars.S360_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      ran: ${{ steps.twig.outputs.ran }}
+      compiled_count: ${{ steps.twig.outputs.compiled_count }}
+      error_count: ${{ steps.twig.outputs.error_count }}
+      ignored_count: ${{ steps.twig.outputs.ignored_count }}
+      gated: ${{ steps.twig.outputs.gated }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github
+
+      - name: Configure 1Password
+        uses: 1password/load-secrets-action/configure@v5
+        with:
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+
+      - name: Load secrets
+        uses: 1password/load-secrets-action@v5
+        with:
+          export-env: true
+        env:
+          PANTHEON_MACHINE_TOKEN: op://s360-cicd/pantheon/machine-token
+
+      - name: Install Terminus
+        uses: Square360/shared-workflows/.github/actions/terminus-install@v4  # moving major tag — advances with each 4.x release
+        with:
+          machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
+
+      - name: Compile all Twig templates
+        id: twig
+        uses: Square360/shared-workflows/.github/actions/pantheon-twig-compile@v4  # moving major tag; new in 4.18.0
+        with:
+          site: ${{ inputs.pantheon_site }}
+          env: ${{ needs.deploy_epic_multidev.outputs.target_env }}
+          machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
+          skip: ${{ inputs.workflow_skip_terminus }}
+          gate: ${{ inputs.twig_compile_gate || vars.TWIG_COMPILE_GATE }}
+          context: epic multidev
 
   security_scan:
     name: Security Scan (mandatory on epr-*)

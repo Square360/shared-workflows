@@ -7,9 +7,9 @@ Reusable GitHub Actions workflows and composite actions for Square360's Pantheon
 | Workflow | Runs when | Does |
 |---|---|---|
 | `reusable-pantheon-deploy-dev.yml` | release PR merges to master/main | semantic-release, push to DEV, LIVE backup (verified by listing), `drush deploy`, ClickUp channel notice |
-| `reusable-pantheon-deploy-pr-multidev.yml` | PR opened/updated | `pr-NNN` multidev, php-quality, route-smoke, opt-in ZAP + VRT |
-| `reusable-pantheon-deploy-rc-multidev.yml` | PR merged to develop (real merges only) | `rc-YYYY-WW` multidev, composer-audit gate, route-smoke, ZAP, opt-in VRT |
-| `reusable-pantheon-deploy-epic-multidev.yml` | push to `epic/**` | `epr-*` multidev, ZAP gate |
+| `reusable-pantheon-deploy-pr-multidev.yml` | PR opened/updated | `pr-NNN` multidev, php-quality, route-smoke, Twig compile, opt-in ZAP + VRT |
+| `reusable-pantheon-deploy-rc-multidev.yml` | PR merged to develop (real merges only) | `rc-YYYY-WW` multidev, composer-audit gate, route-smoke, Twig compile, ZAP, opt-in VRT |
+| `reusable-pantheon-deploy-epic-multidev.yml` | push to `epic/**` | `epr-*` multidev, Twig compile, ZAP gate |
 | `reusable-pantheon-vrt.yml` | called by the multidev workflows | Playwright screenshots LIVE vs multidev, diff report to S3, job summary |
 | `reusable-pantheon-security-scan.yml` | called by the multidev workflows | OWASP ZAP baseline, reports to S3, job summary |
 | `reusable-route-smoke.yml` | called by the multidev workflows | authenticated key-route checks from `.github/smoke-routes.txt` |
@@ -26,6 +26,7 @@ Each file's header comment is the reference for its inputs, gates, labels and sk
 - `composer-audit` — the security-advisory gate shared by the RC and DEV deploys: blocks at high and above (Drupal tier read from the advisory title), production packages only.
 - `pantheon-push` — PHP + Composer install, push the workspace to a Pantheon env (upstream push-to-pantheon's `main.sh` at a pinned tag and sha256), verify the ref landed, record the GitHub deployment.
 - `pantheon-post-deploy-drush` — waits for the env, then `drush deploy` (updb → cr → cim → cr → deploy:hook) and cache clear.
+- `pantheon-twig-compile` — `drush twig:compile` on a multidev; reports every `*.html.twig` that no longer compiles (template, line, message). Warn-only until the fleet survey is done (#192); component partials are not covered yet (#195).
 
 ## What a client repo needs
 
@@ -33,6 +34,7 @@ Each file's header comment is the reference for its inputs, gates, labels and sk
 - **Three variables:** `PANTHEON_SITE`, `CLICKUP_CHANNEL_ID` (the client's ClickUp `[internal]` chat channel; every reusable reads it directly), `WORKFLOW_SKIP_TERMINUS`. `SLACK_CHANNEL` is no longer read.
 - **The callers,** installed and kept current by `composer require square360/pantheon-github-workflows`.
 - **Optional:** `COMPOSER_AUDIT_GATE=false` turns the composer audit gate (RC and DEV deploy) into a warning, for a deliberate override mid-incident; delete the variable afterwards.
+- **Optional:** `TWIG_COMPILE_GATE=true` makes the multidev Twig compile check fail the workflow on that repo ahead of the fleet; `false` keeps it warn-only once the gate is on. `.github/twig-compile-ignore.txt` lists template path prefixes (relative to the docroot, e.g. `modules/contrib/foo/`) whose errors are reported but never fail it.
 - **Optional:** `S360_RUNNER_LABEL` overrides the runner image for every job (default `ubuntu-latest`). Set it on one repo to try a new image (`ubuntu-26.04`), or at org level to roll the whole fleet back (`ubuntu-24.04`) without a release.
 
 ## PR labels the workflows read
