@@ -1,0 +1,20 @@
+# Keeps the SHA-pinned third-party actions current: each update PR moves the
+# pin and its version comment together. Our own actions and workflows stay on
+# the @v4 moving tag by design, so they are ignored here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: Square360/shared-workflows*
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: fix
+      include: scope

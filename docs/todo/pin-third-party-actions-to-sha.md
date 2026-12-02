@@ -1,6 +1,6 @@
 # Third-party GitHub Actions are tag-pinned, not SHA-pinned (supply-chain exposure)
 
-**Status:** 🔴 OPEN
+**Status:** 🟡 PARTLY DONE (2026-12-02). This repo: every third-party action pinned to a commit SHA, Dependabot keeps the pins current. Still open: the consumer-side templates in `square360/pantheon-github-workflows`.
 **Originally discovered:** 2026-06-11 (Shield OWASP sweep of griefsensitivehealthcare, branch YGSH-310)
 **Affected:** every workflow and composite action in this repo, plus the consumer-side workflow templates distributed via `square360/pantheon-github-workflows`
 **Blast radius:** every Square360 site consuming these workflows — the actions run with repo secrets context (Terminus machine tokens, SSH keys, GitHub tokens)
@@ -11,7 +11,7 @@
 
 Every third-party action reference in this repo uses a moving tag (`@v6`, `@v2`, `@0.9.0`) instead of a commit SHA. A moving tag can be re-pointed at malicious code by anyone who compromises the action's repo — the consumer never sees a diff. This is the exact mechanism of the March 2025 `tj-actions/changed-files` compromise, where a re-tagged release exfiltrated CI secrets from thousands of repos.
 
-The irony: consumer repos already reference *our* reusable workflows by full SHA (`Square360/shared-workflows/.github/workflows/...@94d15bab... # v3.2.6`). The convention exists and is followed for the Square360 layer — it just stops there. The third-party layer underneath is unpinned in both this repo and the consumer templates.
+When this was written, consumer repos referenced *our* reusable workflows by full SHA (`...@94d15bab... # v3.2.6`). That is no longer true: callers and nested calls use the `@v4` moving tag on purpose, so fixes reach every site with each release (see `docs/CONTRIBUTING.md`). Our tag is ours to protect; the third-party tags underneath are what this file is about.
 
 ## Inventory (as of 2026-06-11)
 
