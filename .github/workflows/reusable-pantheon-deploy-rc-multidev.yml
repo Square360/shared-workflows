@@ -81,6 +81,16 @@ on:
         required: false
         type: boolean
         default: false
+      run_twig_compile:
+        description: 'Compile every *.html.twig template on the deployed multidev with drush twig:compile and report the ones that no longer compile (#192). Default on.'
+        required: false
+        type: boolean
+        default: true
+      twig_compile_gate:
+        description: "'true' fails the workflow on a template that does not compile; 'false' only warns. Empty (default) follows the repo/org variable TWIG_COMPILE_GATE, then the action default (warn-only until the fleet survey is done)."
+        required: false
+        type: string
+        default: ''
     secrets:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: true
@@ -267,6 +277,62 @@ jobs:
           min_severity: ${{ inputs.composer_audit_min_severity }}
           context: release candidate
 
+  twig_compile:
+    name: Twig compile (RC)
+    # drush twig:compile on the deployed multidev (#192): a twig/twig update
+    # can turn a template that compiled into a syntax error, and nothing else
+    # renders every template. Its own job, so a red result never reads as a
+    # failed deploy. Warn-only for now; the switch is the GATE line in the
+    # pantheon-twig-compile action. Per repo: the twig_compile_gate input or
+    # the TWIG_COMPILE_GATE variable; broken contrib templates can be listed
+    # in .github/twig-compile-ignore.txt.
+    needs: deploy_rc_multidev
+    if: ${{ inputs.run_twig_compile }}
+    runs-on: ${{ vars.S360_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      ran: ${{ steps.twig.outputs.ran }}
+      compiled_count: ${{ steps.twig.outputs.compiled_count }}
+      error_count: ${{ steps.twig.outputs.error_count }}
+      ignored_count: ${{ steps.twig.outputs.ignored_count }}
+      gated: ${{ steps.twig.outputs.gated }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github
+
+      - name: Configure 1Password
+        uses: 1password/load-secrets-action/configure@v5
+        with:
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+
+      - name: Load secrets
+        uses: 1password/load-secrets-action@v5
+        with:
+          export-env: true
+        env:
+          PANTHEON_MACHINE_TOKEN: op://s360-cicd/pantheon/machine-token
+
+      - name: Install Terminus
+        uses: Square360/shared-workflows/.github/actions/terminus-install@v4  # moving major tag — advances with each 4.x release
+        with:
+          machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
+
+      - name: Compile all Twig templates
+        id: twig
+        uses: Square360/shared-workflows/.github/actions/pantheon-twig-compile@v4  # moving major tag; new in 4.18.0
+        with:
+          site: ${{ inputs.pantheon_site }}
+          env: ${{ needs.deploy_rc_multidev.outputs.target_env }}
+          machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
+          skip: ${{ inputs.workflow_skip_terminus }}
+          gate: ${{ inputs.twig_compile_gate || vars.TWIG_COMPILE_GATE }}
+          context: release candidate
+
   route_smoke:
     name: Route Smoke (aggregate gate)
     # The RC is the first build where the merged combination of this cycle's
@@ -335,7 +401,7 @@ jobs:
 
   notify_clickup:
     name: Notify ClickUp
-    needs: [deploy_rc_multidev, composer_audit]
+    needs: [deploy_rc_multidev, composer_audit, twig_compile]
     # Posts to the client's "[internal]" ClickUp channel named by the
     # CLICKUP_CHANNEL_ID repository variable (replaces the Slack notice).
     if: ${{ always() && vars.CLICKUP_CHANNEL_ID != '' }}
@@ -362,6 +428,11 @@ jobs:
           AUDIT_ADVISORIES: ${{ needs.composer_audit.outputs.advisory_count }}
           AUDIT_BLOCKING: ${{ needs.composer_audit.outputs.blocking_count }}
           AUDIT_DRUPAL: ${{ needs.composer_audit.outputs.drupal_count }}
+          TWIG_RESULT: ${{ needs.twig_compile.result }}
+          TWIG_RAN: ${{ needs.twig_compile.outputs.ran }}
+          TWIG_COMPILED: ${{ needs.twig_compile.outputs.compiled_count }}
+          TWIG_ERRORS: ${{ needs.twig_compile.outputs.error_count }}
+          TWIG_IGNORED: ${{ needs.twig_compile.outputs.ignored_count }}
           MULTIDEV_URL: ${{ needs.deploy_rc_multidev.outputs.multidev_url }}
           TARGET_ENV: ${{ needs.deploy_rc_multidev.outputs.target_env }}
           FAILED_STEP: ${{ needs.deploy_rc_multidev.outputs.failed_step }}
@@ -391,12 +462,29 @@ jobs:
               EMOJI="❌"; STATUS_TEXT="${STATUS_TEXT}, advisory gate failed" ;;
           esac
 
+          TWIG_LINE=""
+          case "$TWIG_RESULT" in
+            success)
+              if [[ "$TWIG_RAN" != "true" ]]; then
+                TWIG_LINE="⚠️ could not run; templates not checked"
+              elif [[ "${TWIG_ERRORS:-0}" -gt 0 ]]; then
+                TWIG_LINE="⚠️ ${TWIG_ERRORS} template(s) do not compile (warn-only)"
+              else
+                TWIG_LINE="✅ ${TWIG_COMPILED:-0} templates compiled"
+              fi
+              [[ "${TWIG_IGNORED:-0}" -gt 0 ]] && TWIG_LINE="${TWIG_LINE}; ${TWIG_IGNORED} ignored" ;;
+            failure)
+              TWIG_LINE="❌ ${TWIG_ERRORS:-?} template(s) do not compile, RC gate failed"
+              EMOJI="❌"; STATUS_TEXT="${STATUS_TEXT}, Twig gate failed" ;;
+          esac
+
           LINES=("${EMOJI} **RC multidev deployment ${STATUS_TEXT}** · \`${SITE}.${TARGET_ENV:-rc}\`" "")
           LINES+=("- **Repository:** ${REPO}")
           if [[ "$DEPLOY_RESULT" == "success" && -n "$MULTIDEV_URL" ]]; then
             LINES+=("- **RC multidev:** ${MULTIDEV_URL}")
           fi
           [[ -n "$AUDIT_LINE" ]] && LINES+=("- **Composer audit:** ${AUDIT_LINE}")
+          [[ -n "$TWIG_LINE" ]] && LINES+=("- **Twig compile:** ${TWIG_LINE}")
           if [[ "$DEPLOY_RESULT" == "failure" && -n "$FAILED_STEP" ]]; then
             LINES+=("- **Failed step:** ${FAILED_STEP}: ${ERROR_MESSAGE}")
           fi

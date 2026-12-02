@@ -1,0 +1,181 @@
+name: 'Pantheon Twig compile check (multidevs only)'
+description: >-
+  After a multidev deploy, compiles every *.html.twig template of every
+  enabled module and theme (drush twig:compile) and reports the ones that no
+  longer compile. A Composer update that moves twig/twig can turn a template
+  that compiled into a syntax error, and nothing else in the pipeline renders
+  every template: on 2026-11-25 a Twig 3.30 -> 3.31 bump broke two teaser
+  templates and a listing page returned 500 on LIVE for 11h45m while route
+  smoke, PHP quality, the security scan and drush deploy all passed (#192).
+  Multidevs only: refuses dev, test and live. Requires Terminus to be
+  installed and authenticated, and the repo checked out (for the ignore file).
+
+# Gate: warn-only until the fleet has been surveyed (George 2026-12-02: a
+# week of warnings first). The default lives in one place, the GATE line in
+# the script below; flipping it to true is the whole switch. Callers and the
+# TWIG_COMPILE_GATE repo/org variable override it either way.
+#
+# Drush versions differ. Drush 13 logs each broken template as [error] and
+# carries on, then exits 0, so the output is read, never the exit code alone.
+# Drush 12 and older throw on the first broken template and exit non-zero:
+# fixing it can reveal the next one.
+#
+# Not covered: component partials (*.twig that are not *.html.twig, e.g. a
+# v10 theme's ui/src components) and anything under a tests/ folder. Drush
+# never compiles those (#195).
+
+inputs:
+  site:
+    description: 'Pantheon site machine name'
+    required: true
+  env:
+    description: 'Multidev name (pr-*, rc-*, epr-*). Anything else is refused.'
+    required: true
+  machine_token:
+    description: 'Pantheon machine token. Pass from caller-side secrets.PANTHEON_MACHINE_TOKEN.'
+    required: true
+  skip:
+    description: 'If "true", do nothing. Pass the workflow_skip_terminus input through.'
+    required: false
+    default: 'false'
+  gate:
+    description: "'true' fails the step on a template that does not compile; 'false' reports it as a warning. Empty uses the action default (warn-only for now)."
+    required: false
+    default: ''
+  ignore_file:
+    description: 'Repo file listing template path prefixes (relative to the docroot, one per line, # comments) whose errors are reported but never fail the gate. For a broken contrib template that cannot be fixed today.'
+    required: false
+    default: '.github/twig-compile-ignore.txt'
+  context:
+    description: 'What is being checked, for the summary heading (e.g. "release candidate", "PR multidev").'
+    required: false
+    default: 'multidev'
+
+outputs:
+  compiled_count:
+    description: 'Templates that compiled.'
+    value: ${{ steps.compile.outputs.compiled_count }}
+  error_count:
+    description: 'Templates that did not compile, ignored ones excluded.'
+    value: ${{ steps.compile.outputs.error_count }}
+  ignored_count:
+    description: 'Errors on templates matched by the ignore file.'
+    value: ${{ steps.compile.outputs.ignored_count }}
+  gated:
+    description: '"true" when errors fail the step.'
+    value: ${{ steps.compile.outputs.gated }}
+  ran:
+    description: '"true" when twig:compile ran and its output could be read.'
+    value: ${{ steps.compile.outputs.ran }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Compile all Twig templates
+      id: compile
+      if: ${{ inputs.skip != 'true' }}
+      shell: bash
+      env:
+        TERMINUS_MACHINE_TOKEN: ${{ inputs.machine_token }}
+        SITE: ${{ inputs.site }}
+        ENV: ${{ inputs.env }}
+        GATE_IN: ${{ inputs.gate }}
+        IGNORE_FILE: ${{ inputs.ignore_file }}
+        CONTEXT: ${{ inputs.context }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set +e
+        # The switch: warn-only until the fleet survey is done (#192).
+        GATE="${GATE_IN:-false}"
+        [[ "$GATE" == "true" ]] || GATE=false
+
+        ran=false; compiled=0; errors=(); ignored=()
+        write_outputs() {
+          {
+            echo "gated=$GATE"
+            echo "ran=$ran"
+            echo "compiled_count=$compiled"
+            echo "error_count=${#errors[@]}"
+            echo "ignored_count=${#ignored[@]}"
+          } >> "$GITHUB_OUTPUT"
+        }
+        trap write_outputs EXIT
+
+        case "$ENV" in
+          pr-*|rc-*|epr-*) ;;
+          *)
+            echo "::warning::Twig compile refused for ${SITE}.${ENV}: multidevs only."
+            exit 0 ;;
+        esac
+
+        # Ignore prefixes: blank lines and # comments dropped, a leading web/
+        # or / stripped (drush reports paths relative to the docroot).
+        ignores=()
+        if [[ -f "$IGNORE_FILE" ]]; then
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%%#*}"
+            line="$(echo "$line" | xargs)"
+            line="${line#/}"
+            line="${line#web/}"
+            [[ -n "$line" ]] && ignores+=("$line")
+          done < "$IGNORE_FILE"
+        fi
+
+        log=/tmp/twig-compile.out
+        terminus drush "${SITE}.${ENV}" -- twig:compile > "$log" 2>&1
+        rc=$?
+        compiled=$(grep -c 'Compiled twig template' "$log")
+        mapfile -t problems < <(perl "$ACTION_PATH/parse-twig-errors.pl" < "$log")
+
+        if [[ "$rc" -ne 0 && "${#problems[@]}" -eq 0 ]]; then
+          # A failed exit with no template error in the output: Terminus or
+          # the env, not a template. Report it; never gate on it.
+          echo "::warning::Twig compile could not run on ${SITE}.${ENV} (exit ${rc}); templates were not checked."
+          tail -n 20 "$log"
+          {
+            echo "### Twig compile — ${SITE}.${ENV}"
+            echo "Could not run (exit ${rc}); templates were not checked."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        ran=true
+
+        for row in "${problems[@]}"; do
+          IFS=$'\t' read -r kind path rec <<<"$row"
+          hit=0
+          if [[ "$kind" == "T" ]]; then
+            for p in "${ignores[@]}"; do
+              [[ "$path" == "$p"* ]] && { hit=1; break; }
+            done
+          fi
+          if [[ "$hit" -eq 1 ]]; then ignored+=("$rec"); else errors+=("$rec"); fi
+        done
+
+        mode=$([[ "$GATE" == "true" ]] && echo "gate" || echo "warn-only")
+        {
+          echo "### Twig compile — ${SITE}.${ENV} (${CONTEXT}, ${mode})"
+          echo "${compiled} template(s) compiled; ${#errors[@]} failed; ${#ignored[@]} failed but ignored (\`${IGNORE_FILE}\`)."
+          if [[ "${#errors[@]}" -gt 0 || "${#ignored[@]}" -gt 0 ]]; then
+            echo
+            for rec in "${errors[@]}"; do echo "- ❌ ${rec}"; done
+            for rec in "${ignored[@]}"; do echo "- ⏭️ ${rec}"; done
+          fi
+          if [[ "$rc" -ne 0 && "${#errors[@]}" -gt 0 ]]; then
+            echo
+            echo "drush stopped at the first broken template (Drush 12 and older): fix it and rerun, there may be more."
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
+
+        for rec in "${ignored[@]}"; do echo "::notice::Twig (ignored): ${rec}"; done
+        if [[ "${#errors[@]}" -eq 0 ]]; then
+          echo "${compiled} template(s) compiled on ${SITE}.${ENV}; none failed."
+          exit 0
+        fi
+        level=$([[ "$GATE" == "true" ]] && echo "error" || echo "warning")
+        for rec in "${errors[@]}"; do echo "::${level}::Twig: ${rec}"; done
+        if [[ "$GATE" == "true" ]]; then
+          echo "::error::${#errors[@]} Twig template(s) do not compile on ${SITE}.${ENV}; ${CONTEXT} gate failed."
+          exit 1
+        fi
+        echo "::warning::${#errors[@]} Twig template(s) do not compile on ${SITE}.${ENV} (warn-only; the gate is off)."
+        exit 0
