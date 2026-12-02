@@ -150,17 +150,17 @@ jobs:
 
     - name: Checkout
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
     - name: Configure 1Password
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: 1password/load-secrets-action/configure@v5
+      uses: 1password/load-secrets-action/configure@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
       with:
         service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
 
     - name: Load secrets
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: 1password/load-secrets-action@v5
+      uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
       with:
         export-env: true
       env:
@@ -280,7 +280,7 @@ jobs:
 
     - name: Setup Node.js
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: '20'
 
@@ -842,7 +842,7 @@ jobs:
 
     - name: Comment on PR
       if: steps.vrt_check.outputs.enabled == 'true' && steps.run_vrt.conclusion == 'success'
-      uses: actions/github-script@v8
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
       env:
         REPORT_URL:       ${{ steps.s3_upload.outputs.report_url }}
         REPORT_JSON_URL:  ${{ steps.s3_upload.outputs.report_json_url }}

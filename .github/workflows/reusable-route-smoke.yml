@@ -85,7 +85,7 @@ jobs:
     runs-on: ${{ vars.S360_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Check route list exists
         id: routes_check
@@ -99,13 +99,13 @@ jobs:
 
       - name: Configure 1Password
         if: steps.routes_check.outputs.enabled == 'true'
-        uses: 1password/load-secrets-action/configure@v5
+        uses: 1password/load-secrets-action/configure@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
         with:
           service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
 
       - name: Load secrets
         if: steps.routes_check.outputs.enabled == 'true'
-        uses: 1password/load-secrets-action@v5
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
         with:
           export-env: true
         env:
@@ -119,7 +119,7 @@ jobs:
       # (publickey)" after a 5-minute terminus retry crawl).
       - name: Load SSH key
         if: steps.routes_check.outputs.enabled == 'true'
-        uses: webfactory/ssh-agent@v0.10.0
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
           ssh-private-key: ${{ env.PANTHEON_SSH_KEY }}
 

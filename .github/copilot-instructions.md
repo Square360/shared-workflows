@@ -192,7 +192,7 @@ permissions:
 ## Maintenance Guidelines
 
 ### 1. Version Updates
-- Pin action versions (e.g., `@0.7.0`) for stability
+- Pin every third-party action to a full commit SHA with its version as a comment (`uses: actions/checkout@<40-char sha> # v6.1.0`), never a tag: a tag can be re-pointed, and these jobs see the CI secrets. Dependabot (`.github/dependabot.yml`) keeps the pins current. Our own actions and workflows stay on the `@v4` moving tag.
 - Test action updates in development before production
 - Update documentation when changing versions
 
@@ -237,7 +237,7 @@ jobs:
     permissions:
       # Minimal required permissions
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       # Additional steps...
 ```
 
