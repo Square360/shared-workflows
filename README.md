@@ -39,7 +39,7 @@ Each file's header comment is the reference for its inputs, gates, labels and sk
 
 ## PR labels the workflows read
 
-`--run-vrt`, `--run-security` (opt-in scans), `--skip-multidev`, `--docs-only` (skip the build). Any other label is ignored. `approved`, `needs review`, `released` are lifecycle labels for humans.
+`--run-vrt`, `--run-security` (opt-in scans), `--skip-multidev`, `--docs-only` (skip the build), `--reindex` (reset and reindex every Search API index on the multidev after each deploy, for a PR that changes an index; needs `square360/s360_solr_health`; on the RC when present at merge time). Any other label is ignored. `approved`, `needs review`, `released` are lifecycle labels for humans.
 
 ## Semantic Release Configuration
 

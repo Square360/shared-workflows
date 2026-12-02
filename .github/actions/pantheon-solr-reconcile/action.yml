@@ -32,6 +32,10 @@ inputs:
     description: 'Total seconds allowed for reindexing across all indexes; the rest is left to cron'
     required: false
     default: '600'
+  force:
+    description: 'If "true", reset and reindex every index, not only the empty or short ones. Set by the --reindex PR label, for a PR that changes an index (fields, processors): the counts still match, so the mismatch check alone leaves the old content in Solr.'
+    required: false
+    default: 'false'
   chunk_size:
     description: 'Items per drush search-api:index process. Each chunk is a fresh process, so memory does not build up across a large index (one 3,101-item run hit the 512 MB limit at 2,110).'
     required: false
@@ -50,6 +54,7 @@ runs:
         BATCH: ${{ inputs.batch_size }}
         LIMIT: ${{ inputs.time_limit }}
         CHUNK: ${{ inputs.chunk_size }}
+        FORCE: ${{ inputs.force }}
       run: |
         # Every failure below is handled and reported; never abort on one.
         set +e
@@ -92,8 +97,15 @@ runs:
           exit 0
         fi
 
-        mapfile -t targets < <(rows "$before" | jq -r '.[] | select(.state == "empty" or .state == "short") | .index')
-        echo "### Solr reconcile — ${SITE}.${ENV}" >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$FORCE" == "true" ]]; then
+          # --reindex: every index, whatever its counts say.
+          mapfile -t targets < <(rows "$before" | jq -r '.[] | .index')
+          echo "### Solr reconcile — ${SITE}.${ENV} (--reindex: every index)" >> "$GITHUB_STEP_SUMMARY"
+          echo "--reindex label: resetting and reindexing every index (${#targets[@]})."
+        else
+          mapfile -t targets < <(rows "$before" | jq -r '.[] | select(.state == "empty" or .state == "short") | .index')
+          echo "### Solr reconcile — ${SITE}.${ENV}" >> "$GITHUB_STEP_SUMMARY"
+        fi
         if [ "${#targets[@]}" -eq 0 ]; then
           echo "Solr matches the tracker on every index; nothing to do."
           echo "Solr matches the tracker on every index." >> "$GITHUB_STEP_SUMMARY"
