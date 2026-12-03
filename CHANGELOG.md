@@ -1,3 +1,10 @@
+# Release 4.19.2 (2026-12-03)
+
+### Continuous Integration
+
+* security-watch: skip on Dependabot PRs too (676bab5)
+* sweep: skip the environment sweep on Dependabot PRs (4f05f1e)
+
 # Release 4.19.1 (2026-12-03)
 
 ### Bug Fixes
