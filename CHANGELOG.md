@@ -1,3 +1,9 @@
+# Release 4.19.1 (2026-12-03)
+
+### Bug Fixes
+
+* twig-compile: load the Pantheon SSH key so drush twig:compile can connect (e1319c2)
+
 # Release 4.19.0 (2026-12-02)
 
 ### Features
