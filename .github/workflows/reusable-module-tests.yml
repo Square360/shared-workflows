@@ -1,0 +1,175 @@
+name: Reusable module tests (Unit + Kernel)
+
+# -----------------------------------------------------------------------------
+# PHPUnit Unit and Kernel suites for a standalone Drupal module repo (#185):
+# webform_spam_scoring, s360_security_core, s360_webform_guard and the like.
+# Site repos are covered by reusable-php-quality.yml; a module repo has no
+# Drupal to run in, so this builds a throwaway one per core version:
+#
+#   1. drupal/recommended-project + drupal/core-dev at the matrix constraint,
+#      built in $RUNNER_TEMP (outside the checkout: the module is a path
+#      repository, so a site inside it would copy itself).
+#   2. The module from the checked-out workspace as a copied (not symlinked)
+#      path repository, with its own require list, plus extra_packages.
+#      The root allows dev stability with prefer-stable: Composer ignores a
+#      dependency's stability flags, so webform's ^6.3@beta (Drupal 11) would
+#      not resolve otherwise. drupal.org and packages.square360.com are added
+#      as root repositories because Composer also ignores a dependency's own.
+#   3. Each test_paths entry that exists, against SQLite (no database
+#      service). phpunit gets an absolute -c path: Kernel tests spawn child
+#      processes that cannot resolve a relative one. A missing path is
+#      skipped with a notice; a failing test fails the job. Deprecations are
+#      reported, not failed.
+#
+# Functional tests, PHPStan and PHPCS are out of scope.
+#
+# Caller (module repo, .github/workflows/tests.yml):
+#
+#   on:
+#     pull_request:
+#   jobs:
+#     tests:
+#       uses: Square360/shared-workflows/.github/workflows/reusable-module-tests.yml@v4
+#       with:
+#         extra_packages: 'drupal/ai'   # optional
+# -----------------------------------------------------------------------------
+
+on:
+  workflow_call:
+    inputs:
+      core_versions:
+        description: 'JSON list of drupal/core constraints, one job each'
+        required: false
+        type: string
+        default: '["^10.5", "^11"]'
+      php_version:
+        description: 'PHP version for every job'
+        required: false
+        type: string
+        default: '8.3'
+      extra_packages:
+        description: 'Space-separated Composer requirements the tests need beyond the module''s require (e.g. drupal/ai for a submodule)'
+        required: false
+        type: string
+        default: ''
+      test_paths:
+        description: 'Space-separated test directories relative to the module root'
+        required: false
+        type: string
+        default: 'tests/src/Unit tests/src/Kernel'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Module tests (core ${{ matrix.core }})
+    runs-on: ${{ vars.S360_RUNNER_LABEL || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ${{ fromJSON(inputs.core_versions) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: module
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ inputs.php_version }}
+          extensions: pdo_sqlite, sqlite3, gd
+          coverage: none
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: module-tests-${{ runner.os }}-php${{ inputs.php_version }}-core${{ matrix.core }}-${{ hashFiles('module/composer.json') }}
+          restore-keys: |
+            module-tests-${{ runner.os }}-php${{ inputs.php_version }}-core${{ matrix.core }}-
+
+      - name: Build throwaway Drupal
+        id: site
+        env:
+          CORE: ${{ matrix.core }}
+          EXTRA: ${{ inputs.extra_packages }}
+        run: |
+          set -euo pipefail
+          MODULE="$GITHUB_WORKSPACE/module"
+          SITE="$RUNNER_TEMP/site"
+          PKG=$(jq -r '.name // empty' "$MODULE/composer.json")
+          if [[ -z "$PKG" ]]; then
+            echo "::error::composer.json has no name; the module can't be required"
+            exit 1
+          fi
+
+          composer create-project "drupal/recommended-project:${CORE}" "$SITE" --no-install --no-interaction --no-progress
+          cd "$SITE"
+          composer config minimum-stability dev
+          composer config prefer-stable true
+          composer config repositories.square360 composer https://packages.square360.com
+          composer config repositories.module "$(jq -cn --arg url "$MODULE" '{type: "path", url: $url, options: {symlink: false}}')"
+          composer config --no-plugins allow-plugins.php-http/discovery true
+
+          read -r -a extra <<< "$EXTRA"
+          composer require -W --no-interaction --no-progress \
+            "drupal/core-dev:${CORE}" "${PKG}:*" "${extra[@]}"
+
+          {
+            echo "dir=$SITE"
+            echo "module=$(composer show --path "$PKG" | awk '{print $2}')"
+          } >> "$GITHUB_OUTPUT"
+          echo "### ${PKG} on drupal/core $(composer show drupal/core | awk '/^versions/ {print $NF}'), PHP $(php -r 'echo PHP_VERSION;')" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run tests
+        env:
+          SITE: ${{ steps.site.outputs.dir }}
+          MOD: ${{ steps.site.outputs.module }}
+          TEST_PATHS: ${{ inputs.test_paths }}
+        run: |
+          set -uo pipefail
+          cd "$SITE"
+          export SIMPLETEST_DB="sqlite://localhost/${RUNNER_TEMP}/test.sqlite"
+          export SIMPLETEST_BASE_URL="http://localhost"
+          export BROWSERTEST_OUTPUT_DIRECTORY="${RUNNER_TEMP}/browser_output"
+          mkdir -p "$BROWSERTEST_OUTPUT_DIRECTORY"
+
+          rc=0
+          ran=0
+          read -r -a paths <<< "$TEST_PATHS"
+          for p in "${paths[@]}"; do
+            if [[ ! -d "$MOD/$p" ]]; then
+              echo "::notice::No ${p} in this module, skipped"
+              echo "- \`${p}\`: not present, skipped" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            ran=1
+            echo "::group::${p}"
+            out="${RUNNER_TEMP}/phpunit-$(echo "$p" | tr '/' '-').txt"
+            vendor/bin/phpunit -c "$SITE/web/core/phpunit.xml.dist" "$MOD/$p" 2>&1 | tee "$out"
+            status=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            result=$(grep -E '^(OK|Tests:|FAILURES|ERRORS)' "$out" | tail -1)
+            if [[ $status -eq 0 ]]; then
+              echo "- \`${p}\`: passed. ${result}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::${p} failed (phpunit exit ${status})"
+              echo "- \`${p}\`: **failed**. ${result}" >> "$GITHUB_STEP_SUMMARY"
+              rc=1
+            fi
+          done
+
+          if [[ $ran -eq 0 ]]; then
+            echo "::notice::None of the test paths exist (${TEST_PATHS}); nothing to run"
+          fi
+          exit $rc

@@ -17,6 +17,7 @@ Reusable GitHub Actions workflows and composite actions for Square360's Pantheon
 | `reusable-composer-diff.yml` | PR opened/updated | composer.lock diff as a sticky PR comment |
 | `reusable-semantic-release.yml` | called by the DEV deploy and module repos | version + changelog from conventional commits; on a Drupal extension, refuses a non-major release that drops a core major from `core_version_requirement` (`core_drop_ok: true` overrides) |
 | `reusable-satis-publish.yml` | module/theme repos | verify a tagged package is published on the Satis registry |
+| `reusable-module-tests.yml` | module repos, on PR | Unit + Kernel suites in a throwaway Drupal per core version (default 10.5 and 11), SQLite, no Pantheon |
 
 Each file's header comment is the reference for its inputs, gates, labels and skip flags. Per-repo knobs live in the client repo under `.github/workflow_config/` (`vrt-config.yml`, `.pantheon-workflows-manifest.json`) and `.github/smoke-routes.txt`.
 
