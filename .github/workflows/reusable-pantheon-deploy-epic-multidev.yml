@@ -271,6 +271,14 @@ jobs:
           export-env: true
         env:
           PANTHEON_MACHINE_TOKEN: op://s360-cicd/pantheon/machine-token
+          PANTHEON_SSH_KEY: op://s360-cicd/pantheon/ssh-key
+
+      # terminus drush runs over SSH to the appserver; the machine token
+      # alone gets "Permission denied (publickey)", exit 255 (#201).
+      - name: Load SSH key
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ env.PANTHEON_SSH_KEY }}
 
       - name: Install Terminus
         uses: Square360/shared-workflows/.github/actions/terminus-install@v4  # moving major tag — advances with each 4.x release
