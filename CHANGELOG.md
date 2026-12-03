@@ -1,3 +1,9 @@
+# Release 4.20.0 (2026-12-03)
+
+### Features
+
+* module-tests: reusable Unit + Kernel test workflow for module repos (2b00724)
+
 # Release 4.19.3 (2026-12-03)
 
 ### Bug Fixes
