@@ -1,3 +1,9 @@
+# Release 4.19.3 (2026-12-03)
+
+### Bug Fixes
+
+* deps: bump the github-actions group across 2 directories with 6 updates (7f67b3b)
+
 # Release 4.19.2 (2026-12-03)
 
 ### Continuous Integration
