@@ -218,6 +218,7 @@ jobs:
           env: ${{ steps.derive.outputs.target_env }}
           machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
           skip: ${{ inputs.workflow_skip_terminus }}
+          max_items: ${{ vars.SOLR_REINDEX_MAX_ITEMS || '5000' }}
           force: ${{ contains(github.event.pull_request.labels.*.name, '--reindex') }}
 
       - name: Get multidev URL
