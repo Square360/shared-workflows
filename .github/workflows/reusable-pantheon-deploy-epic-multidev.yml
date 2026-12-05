@@ -199,6 +199,7 @@ jobs:
           env: ${{ steps.derive.outputs.target_env }}
           machine_token: ${{ env.PANTHEON_MACHINE_TOKEN }}
           skip: ${{ inputs.workflow_skip_terminus }}
+          max_items: ${{ vars.SOLR_REINDEX_MAX_ITEMS || '5000' }}
 
       - name: Get epic multidev URL
         id: multidev_url

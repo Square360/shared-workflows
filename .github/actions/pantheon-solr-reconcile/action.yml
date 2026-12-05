@@ -7,7 +7,9 @@ description: >-
   environment's database but an empty Solr core, so the tracker reads
   "N of N indexed", search-api:index does nothing, and every Solr-backed view
   is empty until someone reindexes by hand (#157). Multidevs only: refuses
-  dev, test and live. Never fails the deploy: problems are warnings.
+  dev, test and live. Never fails the deploy: problems are warnings. An index
+  with more tracked items than max_items is left alone: it cannot be reindexed
+  inside a deploy, and resetting it only throws away what is there.
   Requires Terminus to be installed and authenticated.
 
 inputs:
@@ -36,6 +38,10 @@ inputs:
     description: 'If "true", reset and reindex every index, not only the empty or short ones. Set by the --reindex PR label, for a PR that changes an index (fields, processors): the counts still match, so the mismatch check alone leaves the old content in Solr.'
     required: false
     default: 'false'
+  max_items:
+    description: 'Largest index (tracked items) the mismatch check will reset and reindex. A bigger one is skipped with a notice and left untouched: one 51,447-item index managed 1,400 items in 8 minutes, and each push reset it and started over. Does not apply with force (the --reindex label). 0 = no ceiling. Callers pass the SOLR_REINDEX_MAX_ITEMS variable.'
+    required: false
+    default: '5000'
   chunk_size:
     description: 'Items per drush search-api:index process. Each chunk is a fresh process, so memory does not build up across a large index (one 3,101-item run hit the 512 MB limit at 2,110).'
     required: false
@@ -55,6 +61,7 @@ runs:
         LIMIT: ${{ inputs.time_limit }}
         CHUNK: ${{ inputs.chunk_size }}
         FORCE: ${{ inputs.force }}
+        MAX_ITEMS: ${{ inputs.max_items }}
       run: |
         # Every failure below is handled and reported; never abort on one.
         set +e
@@ -105,6 +112,30 @@ runs:
         else
           mapfile -t targets < <(rows "$before" | jq -r '.[] | select(.state == "empty" or .state == "short") | .index')
           echo "### Solr reconcile — ${SITE}.${ENV}" >> "$GITHUB_STEP_SUMMARY"
+          # Size ceiling: an index too large to reindex inside a deploy is
+          # left as it is. Resetting it would cost the whole time budget on
+          # every push and never finish.
+          [[ "$MAX_ITEMS" =~ ^[0-9]+$ ]] || MAX_ITEMS=5000
+          if [ "$MAX_ITEMS" -gt 0 ] && [ "${#targets[@]}" -gt 0 ]; then
+            kept=()
+            skipped=()
+            for index in "${targets[@]}"; do
+              tracked=$(rows "$before" | jq -r --arg i "$index" '.[] | select(.index == $i) | (.tracked // 0)')
+              if [[ "$tracked" =~ ^[0-9]+$ ]] && [ "$tracked" -gt "$MAX_ITEMS" ]; then
+                echo "::notice::Solr reconcile skipped ${index} on ${SITE}.${ENV}: ${tracked} tracked items is over the ${MAX_ITEMS}-item ceiling (SOLR_REINDEX_MAX_ITEMS). Add the --reindex label to reindex it anyway, within the time limit."
+                echo "Skipped \`${index}\`: ${tracked} tracked items, over the ${MAX_ITEMS}-item ceiling." >> "$GITHUB_STEP_SUMMARY"
+                skipped_large=1
+                skipped+=("$index")
+              else
+                kept+=("$index")
+              fi
+            done
+            targets=("${kept[@]}")
+          fi
+        fi
+        if [ "${#targets[@]}" -eq 0 ] && [ "${skipped_large:-0}" -eq 1 ]; then
+          summary_table "$before"
+          exit 0
         fi
         if [ "${#targets[@]}" -eq 0 ]; then
           echo "Solr matches the tracker on every index; nothing to do."
@@ -160,7 +191,8 @@ runs:
         if jq -e . >/dev/null 2>&1 <<<"$after"; then
           echo "After:" >> "$GITHUB_STEP_SUMMARY"
           summary_table "$after"
-          still=$(rows "$after" | jq -r '[.[] | select(.state == "empty" or .state == "short") | .index] | join(", ")')
+          # An index skipped for size is already reported; do not warn on it again.
+          still=$(rows "$after" | jq -r --arg skip "${skipped[*]}" '($skip | split(" ")) as $s | [.[] | select(.state == "empty" or .state == "short") | .index | select(. as $i | $s | index($i) | not)] | join(", ")')
           if [ -n "$still" ]; then
             echo "::warning::Solr still behind the tracker after reconcile: ${still}"
           fi
