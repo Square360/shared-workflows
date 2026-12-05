@@ -1,3 +1,9 @@
+# Release 4.20.1 (2026-12-05)
+
+### Bug Fixes
+
+* solr-reconcile: skip indexes over a size ceiling (ffbc9fb)
+
 # Release 4.20.0 (2026-12-03)
 
 ### Features
