@@ -1,3 +1,9 @@
+# Release 4.20.2 (2026-12-10)
+
+### Bug Fixes
+
+* pantheon-push: record the GitHub deployment for DEV only (#208) (d4d2489)
+
 # Release 4.20.1 (2026-12-05)
 
 ### Bug Fixes
