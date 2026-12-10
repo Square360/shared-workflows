@@ -1,3 +1,9 @@
+# Release 4.20.3 (2026-12-10)
+
+### Bug Fixes
+
+* deps: bump the github-actions group across 1 directory with 5 updates (ad2ee04)
+
 # Release 4.20.2 (2026-12-10)
 
 ### Bug Fixes
