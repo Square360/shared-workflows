@@ -154,13 +154,13 @@ jobs:
 
     - name: Configure 1Password
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: 1password/load-secrets-action/configure@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+      uses: 1password/load-secrets-action/configure@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
       with:
         service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
 
     - name: Load secrets
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+      uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
       with:
         export-env: true
       env:
@@ -280,7 +280,7 @@ jobs:
 
     - name: Setup Node.js
       if: steps.vrt_check.outputs.enabled == 'true'
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '20'
 
