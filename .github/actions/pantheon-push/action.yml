@@ -209,11 +209,15 @@ runs:
         echo "Required permissions present."
 
     # Replaces upstream's "Start deployment" (bobheadxi/deployments@v1). Same
-    # environment name and payload keys, so upstream's cleanup and the PR
-    # timeline find it as before. Best-effort: the record is the "View
-    # deployment" link, not a gate (verify-after-push is the gate), so an API
-    # failure warns and the deploy carries on.
+    # environment name and payload keys as upstream. Best-effort: the record is
+    # the "View deployment" link, not a gate (verify-after-push is the gate), so
+    # an API failure warns and the deploy carries on.
+    # DEV only (#208). A multidev deployment would create a GitHub environment
+    # per pr-N / rc-YYYY-WW / epr-N that GITHUB_TOKEN can never delete (that
+    # needs administration: write), and the PR comment already carries the link.
+    # The status steps below key on GITHUB_DEPLOYMENT_ID, so they skip with it.
     - name: Start GitHub deployment
+      if: ${{ inputs.target_env == 'dev' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

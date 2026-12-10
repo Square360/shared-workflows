@@ -54,7 +54,7 @@ Standard secrets across all workflows:
 ## Pantheon-Specific Guidelines
 
 ### 1. pantheon-systems/push-to-pantheon
-- We do **not** `uses:` the action (#176): its composite runs `bobheadxi/deployments@v1`, which is unmaintained and Node 20 only. `.github/actions/pantheon-push` downloads upstream's self-contained `scripts/main.sh` at a pinned tag, checks a pinned sha256, and calls its functions in the action's order. The GitHub deployment record is posted by our own `gh api` steps.
+- We do **not** `uses:` the action (#176): its composite runs `bobheadxi/deployments@v1`, which is unmaintained and Node 20 only. `.github/actions/pantheon-push` downloads upstream's self-contained `scripts/main.sh` at a pinned tag, checks a pinned sha256, and calls its functions in the action's order. The GitHub deployment record is posted by our own `gh api` steps, for DEV only: multidev targets get no deployment, so they create no GitHub environment (#208).
 - Bumping upstream: change `UPSTREAM_VERSION` and `UPSTREAM_SHA256` together, re-read upstream's `action.yml` for added or reordered steps, and re-validate the unshallow sed patch.
 - Once upstream drops `bobheadxi`, going back to the plain action (exact-version pinned; upstream is pre-1.0) is an option.
 - Required parameters: `ssh_key`, `machine_token`, `site`, `target_env`
