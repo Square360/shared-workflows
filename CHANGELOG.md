@@ -1,3 +1,9 @@
+# Release 4.20.4 (2026-12-23)
+
+### Bug Fixes
+
+* rc-multidev: clear LIVE's cache before cloning a new RC from it (#213) (f123da8)
+
 # Release 4.20.3 (2026-12-10)
 
 ### Bug Fixes
