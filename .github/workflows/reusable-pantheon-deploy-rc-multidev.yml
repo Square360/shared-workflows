@@ -10,6 +10,10 @@ name: Reusable Deploy to RC Multidev (Pantheon)
 # Defaults:
 #   - source_env: live if it exists, otherwise dev (so the RC reflects what's
 #                 currently in production, not what's in dev)
+#   - LIVE cache clear: when this run creates the RC multidev from live, LIVE's
+#          cache is cleared first so the clone doesn't carry the cache tables
+#          (#213). Builds onto an existing RC leave LIVE alone. Off per repo:
+#          repo variable RC_CLEAR_LIVE_CACHE=false.
 #   - ClickUp comment: skipped (rc-multidev triggers are push events, no PR
 #                      context to extract a task ID from)
 #   - Security scan: MANDATORY (force_run=true). The release-candidate gate.
@@ -56,6 +60,11 @@ on:
         required: false
         type: boolean
         default: false
+      clear_live_cache_before_clone:
+        description: "Clear LIVE's cache before a new RC multidev is cloned from it, so the clone doesn't copy the cache tables (#213). Repo variable RC_CLEAR_LIVE_CACHE=false does the same as false here, without a caller edit."
+        required: false
+        type: boolean
+        default: true
       solr_reindex_on_mismatch:
         description: 'After drush deploy, reset the Search API tracker and reindex any index whose Solr core is empty or short (needs square360/s360_solr_health). Also on when the repo/org variable SOLR_REINDEX_ON_MISMATCH is "true".'
         required: false
@@ -181,6 +190,33 @@ jobs:
           else
             echo "source_env=dev" >> $GITHUB_OUTPUT
             echo "'live' environment not found, falling back to 'dev'"
+          fi
+
+      # A new RC multidev copies LIVE's whole database. Without Redis that can be
+      # mostly cache tables (5.1 of 5.3 GB on the site behind #213). Only a run
+      # that creates the multidev clones, so only that run clears LIVE. Never
+      # fails the job: the worst case is the slow clone we had before.
+      - name: Clear LIVE cache before cloning
+        if: >-
+          steps.source_env.outputs.source_env == 'live' &&
+          inputs.clear_live_cache_before_clone &&
+          vars.RC_CLEAR_LIVE_CACHE != 'false'
+        env:
+          TERMINUS_MACHINE_TOKEN: ${{ env.PANTHEON_MACHINE_TOKEN }}
+          SITE: ${{ inputs.pantheon_site }}
+          TARGET_ENV: ${{ steps.derive.outputs.target_env }}
+        run: |
+          if ! envs=$(terminus env:list "${SITE}" --format=list); then
+            echo "::warning::Could not list environments for ${SITE}; leaving LIVE's cache alone."
+            exit 0
+          fi
+          if grep -qx "${TARGET_ENV}" <<< "${envs}"; then
+            echo "${TARGET_ENV} already exists, so nothing is cloned. Leaving LIVE's cache alone."
+            exit 0
+          fi
+          echo "${TARGET_ENV} will be cloned from live. Clearing LIVE's cache first."
+          if ! timeout 300 terminus -n env:clear-cache "${SITE}.live"; then
+            echo "::warning::Could not clear LIVE's cache; the clone will include the cache tables."
           fi
 
       - name: Push code to Pantheon multidev
